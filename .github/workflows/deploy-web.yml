@@ -42,7 +42,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Flutter Web
-        run: flutter build web --release --base-href "/<new-repo-name>/"
+        run: flutter build web --release --base-href "/<mixcom-pos-billing-Sales-Revenue-Management>/"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
