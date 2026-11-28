@@ -1,0 +1,106 @@
+name: Build Owner Sales APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Initialize Flutter project if missing
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create . --project-name mixcom_owner_sales --org com.mixcom.sales
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Force update Kotlin and AGP in Gradle files
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re
+
+          agp_ver = "8.3.0"
+          kotlin_ver = "2.1.0"
+          gradle_ver = "8.7"
+
+          android_dir = pathlib.Path("android")
+
+          for path in android_dir.rglob("*"):
+              if path.name in ["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"]:
+                  original = path.read_text(encoding="utf-8")
+                  text = original
+
+                  text = re.sub(
+                      r'(org\.jetbrains\.kotlin\.android["\']?\s*\)?\s*version\s*["\'])([^"\']+)(["\'])',
+                      rf'\g<1>{kotlin_ver}\g<3>',
+                      text,
+                  )
+                  text = re.sub(
+                      r'(ext\.kotlin_version\s*=\s*["\'])([^"\']+)(["\'])',
+                      rf'\g<1>{kotlin_ver}\g<3>',
+                      text,
+                  )
+                  text = re.sub(
+                      r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)([^\s"\']+)',
+                      rf'\g<1>{kotlin_ver}',
+                      text,
+                  )
+
+                  text = re.sub(
+                      r'(com\.android\.application["\']?\s*\)?\s*version\s*["\'])([^"\']+)(["\'])',
+                      rf'\g<1>{agp_ver}\g<3>',
+                      text,
+                  )
+                  text = re.sub(
+                      r'(com\.android\.tools\.build:gradle:)([^\s"\']+)',
+                      rf'\g<1>{agp_ver}',
+                      text,
+                  )
+
+                  if text != original:
+                      path.write_text(text, encoding="utf-8")
+                      print(f"Modified: {path}")
+                  else:
+                      print(f"Checked (no match): {path}")
+
+          wrapper_props = android_dir / "gradle" / "wrapper" / "gradle-wrapper.properties"
+          if wrapper_props.exists():
+              w_orig = wrapper_props.read_text(encoding="utf-8")
+              w_new = re.sub(
+                  r'(distributionUrl=.*gradle-)[^-]+(-all\.zip)',
+                  rf'\g<1>{gradle_ver}\g<2>',
+                  w_orig,
+              )
+              wrapper_props.write_text(w_new, encoding="utf-8")
+              print(f"Updated wrapper: {wrapper_props}")
+          EOF
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mixcom-owner-sales-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
